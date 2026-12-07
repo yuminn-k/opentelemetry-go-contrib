@@ -6,10 +6,12 @@ package azurevm
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -373,4 +375,31 @@ func TestDetectResponseSizeLimit(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDetectClosesConnections(t *testing.T) {
+	var open atomic.Int64
+	svr := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(fullMetadata))
+	}))
+	svr.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		switch s {
+		case http.StateNew:
+			open.Add(1)
+		case http.StateClosed, http.StateHijacked:
+			open.Add(-1)
+		}
+	}
+	svr.Start()
+	defer svr.Close()
+
+	detector := New()
+	detector.endpoint = svr.URL
+	for range 5 {
+		_, err := detector.Detect(t.Context())
+		require.NoError(t, err)
+	}
+
+	// Detect runs again on every refresh, so it must not leave a connection open.
+	assert.Eventually(t, func() bool { return open.Load() == 0 }, time.Second, 10*time.Millisecond)
 }
