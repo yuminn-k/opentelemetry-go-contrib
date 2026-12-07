@@ -121,10 +121,11 @@ func (d *ResourceDetector) fetchMetadata(ctx context.Context) (*metadataResponse
 
 // Detect detects resource attributes of the UpCloud Cloud Server the process is
 // running on. It returns an empty resource and no error when not running on an
-// UpCloud Cloud Server, and an error when the metadata service is reachable but
-// does not return usable metadata. If the process is running on an UpCloud
-// Cloud Server but some attributes cannot be retrieved, a partial resource is
-// returned together with [resource.ErrPartialResource].
+// UpCloud Cloud Server, including when the metadata document has no
+// cloud_name, and an error when the metadata service is reachable but does not
+// return usable metadata. If the process is running on an UpCloud Cloud Server
+// but some attributes cannot be retrieved, a partial resource is returned
+// together with [resource.ErrPartialResource].
 func (d *ResourceDetector) Detect(ctx context.Context) (*resource.Resource, error) {
 	meta, onUpCloud, err := d.fetchMetadata(ctx)
 	if err != nil {
@@ -135,20 +136,18 @@ func (d *ResourceDetector) Detect(ctx context.Context) (*resource.Resource, erro
 		return nil, err
 	}
 
-	var (
-		attrs []attribute.KeyValue
-		errs  []error
-	)
+	// DigitalOcean serves its own metadata document at the same address, and
+	// unknown fields decode without error. cloud_name is set only by UpCloud.
+	if meta.CloudName == "" {
+		return resource.Empty(), nil
+	}
 
 	// semconv has no CloudProvider enum value for UpCloud, so the value
 	// reported by the metadata service ("upcloud") is used as-is, matching the
 	// collector's UpCloud detector.
 	// TODO: Use the semantic convention constant when one is added.
-	if meta.CloudName == "" {
-		errs = append(errs, errors.New("cloud name: not present in metadata"))
-	} else {
-		attrs = append(attrs, semconv.CloudProviderKey.String(meta.CloudName))
-	}
+	attrs := []attribute.KeyValue{semconv.CloudProviderKey.String(meta.CloudName)}
+	var errs []error
 
 	if meta.Region == "" {
 		errs = append(errs, errors.New("region: not present in metadata"))

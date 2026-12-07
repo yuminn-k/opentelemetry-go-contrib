@@ -115,22 +115,24 @@ func TestDetect_MalformedJSON(t *testing.T) {
 	assert.Nil(t, res)
 }
 
-func TestDetect_PartialFailure(t *testing.T) {
-	// Serve JSON with cloud_name, region, instance_id, and hostname all absent.
-	url := newFakeServer(t, metadataResponse{})
-
-	res, err := newTestDetector(url).Detect(t.Context())
-	require.Error(t, err)
-	assert.ErrorIs(t, err, resource.ErrPartialResource)
-
-	for _, k := range []attribute.Key{
-		semconv.CloudProviderKey,
-		semconv.CloudRegionKey,
-		semconv.HostIDKey,
-		semconv.HostNameKey,
+func TestDetect_NoCloudName(t *testing.T) {
+	// DigitalOcean serves its metadata document at the same address. A
+	// document without cloud_name was not served by UpCloud.
+	for name, body := range map[string]string{
+		"empty":        `{}`,
+		"digitalocean": `{"droplet_id": 2756294, "hostname": "sample-droplet", "region": "nyc3"}`,
 	} {
-		_, ok := res.Set().Value(k)
-		assert.False(t, ok, "expected %s to be absent", k)
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(body))
+			}))
+			t.Cleanup(srv.Close)
+
+			res, err := newTestDetector(srv.URL).Detect(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, resource.Empty(), res)
+		})
 	}
 }
 

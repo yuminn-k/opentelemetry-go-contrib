@@ -5,7 +5,6 @@ package digitalocean
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -179,9 +178,10 @@ func newTransport(ctx context.Context) *http.Transport {
 
 // Detect detects resource attributes of the DigitalOcean Droplet the process is
 // running on. It returns an empty resource and no error when not running on a
-// Droplet, and an error when the metadata service is reachable but does not
-// return usable metadata. If the process is running on a Droplet but some
-// attributes cannot be retrieved, a partial resource is returned together with
+// Droplet, including when the metadata document has no droplet_id, and an
+// error when the metadata service is reachable but does not return usable
+// metadata. If the process is running on a Droplet but some attributes cannot
+// be retrieved, a partial resource is returned together with
 // [resource.ErrPartialResource].
 //
 // The deadline of ctx bounds the request. Without one the request is bounded by
@@ -206,15 +206,18 @@ func (d *ResourceDetector) Detect(ctx context.Context) (*resource.Resource, erro
 		return nil, err
 	}
 
-	attrs := []attribute.KeyValue{cloudProviderDigitalOcean}
+	// UpCloud serves its own metadata document at the same address, and unknown
+	// fields decode without error. droplet_id is set only by DigitalOcean.
+	if md.DropletID == 0 {
+		return resource.Empty(), nil
+	}
+
+	attrs := []attribute.KeyValue{
+		cloudProviderDigitalOcean,
+		semconv.HostID(strconv.Itoa(md.DropletID)),
+	}
 
 	var errs []error
-
-	if md.DropletID == 0 {
-		errs = append(errs, errors.New("droplet_id: not present in metadata"))
-	} else {
-		attrs = append(attrs, semconv.HostID(strconv.Itoa(md.DropletID)))
-	}
 
 	// The region codes the metadata service reports are already lower case
 	// (for example "nyc3"), so cloud.region is used as reported.
