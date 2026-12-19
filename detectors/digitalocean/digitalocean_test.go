@@ -177,15 +177,6 @@ func TestDetectPartialResource(t *testing.T) {
 		present []attribute.KeyValue
 	}{
 		{
-			name:    "droplet_id",
-			body:    `{"hostname": "sample-droplet", "region": "nyc3"}`,
-			missing: semconv.HostIDKey,
-			present: []attribute.KeyValue{
-				semconv.HostName("sample-droplet"),
-				semconv.CloudRegion("nyc3"),
-			},
-		},
-		{
 			name:    "hostname",
 			body:    `{"droplet_id": 2756294, "region": "nyc3"}`,
 			missing: semconv.HostNameKey,
@@ -227,17 +218,36 @@ func TestDetectPartialResource(t *testing.T) {
 	}
 }
 
-func TestDetectEmptyMetadata(t *testing.T) {
-	// The metadata service answered with a document carrying none of the
-	// detected fields: a partial resource holding only cloud.provider.
-	serveJSON(t, `{}`)
+func TestDetectNoDropletID(t *testing.T) {
+	// A document without droplet_id is not from the metadata service of a
+	// Droplet, so nothing is reported.
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "empty", body: `{}`},
+		{name: "hostname and region", body: `{"hostname": "sample-droplet", "region": "nyc3"}`},
+		{
+			// The UpCloud metadata service answers on the same path.
+			name: "upcloud",
+			body: `{
+  "cloud_name": "upcloud",
+  "instance_id": "00bf9504-a4cb-4839-88ff-124a2c95e169",
+  "hostname": "metadata.example.com",
+  "region": "de-fra1"
+}`,
+		},
+	}
 
-	res, err := NewResourceDetector().Detect(t.Context())
-	require.Error(t, err)
-	assert.ErrorIs(t, err, resource.ErrPartialResource)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			serveJSON(t, test.body)
 
-	expected := resource.NewWithAttributes(semconv.SchemaURL, cloudProviderDigitalOcean)
-	assert.Equal(t, expected, res)
+			res, err := NewResourceDetector().Detect(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, resource.Empty(), res)
+		})
+	}
 }
 
 func TestDetectWithAttributeFilter(t *testing.T) {

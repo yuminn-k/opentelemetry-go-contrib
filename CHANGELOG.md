@@ -25,6 +25,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Do not report `cloud.provider=digitalocean` on UpCloud Cloud Servers in `go.opentelemetry.io/contrib/detectors/digitalocean`, or the region and host of a DigitalOcean Droplet in `go.opentelemetry.io/contrib/detectors/upcloud`.
+  Both clouds serve their metadata at the same address, so a metadata document without `droplet_id` (DigitalOcean) or `cloud_name` (UpCloud) now returns an empty resource and no error instead of a partial resource.
 - Support universe-prefixed (`u-*`) regions and zones when detecting `cloud.region` and `cloud.availability_zone` in `go.opentelemetry.io/contrib/detectors/gcp`. (#10539)
 - Do not record expected 3xx service outcomes (such as a conditional request answered with 304 Not Modified) as span errors in `go.opentelemetry.io/contrib/instrumentation/github.com/aws/aws-sdk-go-v2/otelaws`, while preserving transport and deserialization errors on 3xx responses. (#10077)
 - Set the semantic convention `SchemaURL` on the `Tracer` and `Meter` instrumentation scopes in `go.opentelemetry.io/contrib/instrumentation/github.com/emicklei/go-restful/otelrestful`. (#10535)
